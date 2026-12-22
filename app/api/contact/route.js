@@ -14,6 +14,7 @@ export async function POST(request) {
   const { enquiry, error } = validateEnquiry(input);
   if (error) return Response.json({ error }, { status: 400 });
 
+  const startedAt = Date.now();
   try {
     const result = await getDatabase()
       .collection("enquiries")
@@ -21,10 +22,27 @@ export async function POST(request) {
         ...enquiry,
         createdAt: new Date(),
       });
-    if (!result.acknowledged) throw new Error("Unacknowledged insert");
+    if (!result.acknowledged) {
+      const error = new Error("Unacknowledged insert");
+      error.code = "MONGODB_WRITE_UNACKNOWLEDGED";
+      throw error;
+    }
     return Response.json({ success: true }, { status: 201 });
   } catch (error) {
-    console.error("Enquiry could not be saved", error.name, error.code);
+    // Driver messages can contain connection details. Log only diagnostic codes.
+    console.error("Enquiry could not be saved", {
+      environment: process.env.VERCEL_ENV || "local",
+      region: process.env.VERCEL_REGION,
+      elapsedMs: Date.now() - startedAt,
+      topology: error.reason?.type,
+      name: error.name,
+      cause: error.cause?.name,
+      code:
+        error.code ??
+        error.cause?.code ??
+        error.cause?.cause?.code ??
+        "UNKNOWN",
+    });
     return Response.json(
       {
         error:

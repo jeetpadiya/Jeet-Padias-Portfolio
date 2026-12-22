@@ -58,6 +58,28 @@ test("a project link is optional", async (t) => {
   assert.equal((await submit(valid)).status, 201);
 });
 
+test("logs nested network codes without exposing database details", async (t) => {
+  const log = t.mock.method(console, "error", () => {});
+  const cause = Object.assign(new Error("private host"), { code: "ETIMEDOUT" });
+  const networkError = new Error("private connection details", { cause });
+  t.mock.method(Collection.prototype, "insertOne", async () => {
+    throw Object.assign(new Error("private URI", { cause: networkError }), {
+      name: "MongoServerSelectionError",
+    });
+  });
+  const response = await submit({
+    ...valid,
+    service: "n8n automation",
+    projectLink: "",
+    message: "add",
+  });
+  assert.equal(response.status, 503);
+  const args = log.mock.calls[0].arguments;
+  assert.equal(args[1].code, "ETIMEDOUT");
+  assert.doesNotMatch(JSON.stringify(args), /private|client@example/);
+  assert.doesNotMatch(await response.text(), /ETIMEDOUT|private/);
+});
+
 test("invalid enquiries never reach MongoDB", async (t) => {
   const insert = t.mock.method(Collection.prototype, "insertOne", async () => ({
     acknowledged: true,
