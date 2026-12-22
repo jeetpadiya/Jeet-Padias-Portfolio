@@ -4,7 +4,7 @@ A single-page Next.js App Router portfolio with a React repair lab and a MongoDB
 
 ## Local development
 
-Use Node.js 22 and npm. Install the dependencies with `npm ci`. If you already have a MongoDB connection string in `.env`, keep it. For a fresh checkout, copy `.env.example` to `.env` and set `MONGODB_URI`.
+Use Node.js 22 and npm. Install the dependencies with `npm ci`. For a fresh checkout, create a `.env` file in the project root and set `MONGODB_URI` to your MongoDB connection string.
 
 Run `npm run dev` and open [localhost:3000](http://localhost:3000).
 
