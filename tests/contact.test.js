@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { Collection } from "mongodb";
+import { beforeEach, test } from "node:test";
+import { Collection, MongoClient } from "mongodb";
 import { POST } from "../app/api/contact/route.js";
 import { limits } from "../lib/enquiry.js";
 
 // Exercise the real driver up to insertOne without connecting to a live database.
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27017";
 delete process.env.MONGODB_DB;
+
+beforeEach((t) => {
+  t.mock.method(MongoClient.prototype, "connect", async function () {
+    return this;
+  });
+});
 
 const valid = {
   name: "  Test Client  ",
@@ -24,6 +30,26 @@ function submit(body, type = "application/json") {
     }),
   );
 }
+
+test("a failed connection does not block the next enquiry on a warm server", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const connect = MongoClient.prototype.connect.mock;
+  connect.mockImplementationOnce(async () => {
+    throw Object.assign(new Error("Initial connection failed"), {
+      name: "MongoServerSelectionError",
+    });
+  });
+  const insert = t.mock.method(Collection.prototype, "insertOne", async () => ({
+    acknowledged: true,
+  }));
+
+  assert.equal((await submit(valid)).status, 503);
+  assert.equal(insert.mock.callCount(), 0);
+  assert.equal((await submit(valid)).status, 201);
+  assert.equal(connect.callCount(), 2);
+  assert.equal(connect.calls[0].this, connect.calls[1].this);
+  assert.equal(insert.mock.callCount(), 1);
+});
 
 test("saves only the expected fields in portfolio.enquiries", async (t) => {
   const insert = t.mock.method(Collection.prototype, "insertOne", async () => ({

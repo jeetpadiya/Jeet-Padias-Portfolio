@@ -1,7 +1,7 @@
 import { getDatabase } from "../lib/mongodb.js";
 
 try {
-  const db = getDatabase();
+  const db = await getDatabase();
   await db.command({ ping: 1 });
   console.log("MongoDB ping succeeded.");
 } catch (error) {

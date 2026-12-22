@@ -16,12 +16,11 @@ export async function POST(request) {
 
   const startedAt = Date.now();
   try {
-    const result = await getDatabase()
-      .collection("enquiries")
-      .insertOne({
-        ...enquiry,
-        createdAt: new Date(),
-      });
+    const db = await getDatabase();
+    const result = await db.collection("enquiries").insertOne({
+      ...enquiry,
+      createdAt: new Date(),
+    });
     if (!result.acknowledged) {
       const error = new Error("Unacknowledged insert");
       error.code = "MONGODB_WRITE_UNACKNOWLEDGED";
