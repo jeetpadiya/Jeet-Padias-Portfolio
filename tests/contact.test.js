@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Collection } from "mongodb";
+import { POST } from "../app/api/contact/route.js";
+import { limits } from "../lib/enquiry.js";
+
+// Exercise the real driver up to insertOne without connecting to a live database.
+process.env.MONGODB_URI = "mongodb://127.0.0.1:27017";
+delete process.env.MONGODB_DB;
+
+const valid = {
+  name: "  Test Client  ",
+  email: "client@example.com",
+  service: "Bug fixing",
+  message: "  Fix the mobile layout.  ",
+};
+
+function submit(body, type = "application/json") {
+  return POST(
+    new Request("http://localhost/api/contact", {
+      method: "POST",
+      headers: { "Content-Type": type },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    }),
+  );
+}
+
+test("saves only the expected fields in portfolio.enquiries", async (t) => {
+  const insert = t.mock.method(Collection.prototype, "insertOne", async () => ({
+    acknowledged: true,
+  }));
+  const response = await submit({
+    ...valid,
+    projectLink: "https://example.com",
+    _id: "ignored",
+  });
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), { success: true });
+  assert.equal(insert.mock.callCount(), 1);
+  const call = insert.mock.calls[0];
+  assert.equal(call.this.namespace, "portfolio.enquiries");
+  const [document] = call.arguments;
+  assert.ok(document.createdAt instanceof Date);
+  assert.deepEqual(document, {
+    name: "Test Client",
+    email: valid.email,
+    service: valid.service,
+    message: "Fix the mobile layout.",
+    projectLink: "https://example.com",
+    createdAt: document.createdAt,
+  });
+});
+
+test("a project link is optional", async (t) => {
+  t.mock.method(Collection.prototype, "insertOne", async () => ({
+    acknowledged: true,
+  }));
+  assert.equal((await submit(valid)).status, 201);
+});
+
+test("invalid enquiries never reach MongoDB", async (t) => {
+  const insert = t.mock.method(Collection.prototype, "insertOne", async () => ({
+    acknowledged: true,
+  }));
+  for (const invalid of [
+    { name: " " },
+    { email: "test@" },
+    { email: { $gt: "" } },
+    { message: "   " },
+    { service: "Unknown" },
+    { projectLink: "javascript:alert(1)" },
+    { projectLink: 42 },
+    { message: "a".repeat(limits.message + 1) },
+  ]) {
+    assert.equal((await submit({ ...valid, ...invalid })).status, 400);
+  }
+  assert.equal((await submit("{")).status, 400);
+  assert.equal((await submit(null)).status, 400);
+  assert.equal((await submit(valid, "text/plain")).status, 415);
+  assert.equal(insert.mock.callCount(), 0);
+});
+
+test("database errors are not exposed or reported as success", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const insert = t.mock.method(Collection.prototype, "insertOne", async () => {
+    throw new Error("sensitive details");
+  });
+  const response = await submit(valid);
+  assert.equal(response.status, 503);
+  assert.doesNotMatch(await response.text(), /sensitive details/);
+  insert.mock.mockImplementation(async () => ({ acknowledged: false }));
+  assert.equal((await submit(valid)).status, 503);
+});
